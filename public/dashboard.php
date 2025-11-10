@@ -127,9 +127,6 @@ if ($res = $conn->query($q)) {
       <div class="actions">
         <a class="btn btn-primary" href="#" onclick="return false;">Nouvelle pré-admission</a>
           <a class="btn" href="preadm.php">Créer un patient</a>
-        <a class="btn" href="#" onclick="return false;">Rechercher un patient</a>
-        <a class="btn" href="#" onclick="return false;">Planning interventions</a>
-        <a class="btn" href="#" onclick="return false;">Exporter PDF</a>
       </div>
     </section>
 
