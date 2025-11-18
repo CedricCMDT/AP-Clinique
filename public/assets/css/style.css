@@ -1,45 +1,143 @@
-:root { --bg:#0d1117; --card:#161b22; --text:#e6edf3; --muted:#8b949e; --accent:#2f81f7; --error:#f85149; --ok:#2ea043; }
-*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto}
-a{color:var(--accent);text-decoration:none}
-.topbar{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:#11161d;border-bottom:1px solid #222}
-.container{max-width:960px;margin:24px auto;padding:0 16px}
-.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
-.card{background:var(--card);padding:16px;border:1px solid #222;border-radius:12px;box-shadow:0 1px 0 rgba(0,0,0,.2)}
-.muted{color:var(--muted)}
-.page-auth{display:grid;place-items:center;height:100vh}
-.card form{display:grid;gap:10px}
-input,select,button{padding:10px;border-radius:8px;border:1px solid #2a2f37;background:#0f141b;color:var(--text)}
-button{background:var(--accent);border:none;cursor:pointer}
-.alert{padding:10px;border-radius:8px;margin-bottom:10px}
-.alert.error{background:#2a1212;color:#ffd5d2;border:1px solid #4a1a1a}
-.alert.success{background:#112a16;color:#d6ffe1;border:1px solid #1b4a2a}
+/* =========================================
+   1. Design tokens & reset
+========================================= */
 
+:root {
+  --bg:    #0d1117;
+  --card:  #161b22;
+  --text:  #e6edf3;
+  --muted: #8b949e;
+  --accent:#2f81f7;
+  --error: #f85149;
+  --ok:    #2ea043;
+}
 
-/* === Login Theme (clair, clean clinique) === */
-.theme-light {
-  --bg: #f6f8fb;
-  --card: #ffffff;
-  --text: #0d1117;
-  --muted: #57606a;
-  --accent: #2f81f7;
-  --error: #b42318;
-  --ok: #1a7f37;
-  background:
-    radial-gradient(1200px 600px at 10% -10%, #e9f2ff 0%, transparent 60%),
-    radial-gradient(900px 500px at 110% 20%, #e6fff5 0%, transparent 55%),
-    var(--bg);
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+/* Conteneur générique (utilisé un peu partout) */
+.container {
+  max-width: 960px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+/* Cartes (base, version sombre par défaut) */
+.card {
+  background: var(--card);
+  padding: 16px;
+  border: 1px solid #222;
+  border-radius: 12px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .2);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Grille générique */
+.grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+/* Topbar générique (version sombre par défaut) */
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #11161d;
+  border-bottom: 1px solid #222;
+}
+
+/* Champs & boutons (base) */
+input,
+select,
+button {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #2a2f37;
+  background: #0f141b;
   color: var(--text);
 }
 
-.page-auth { min-height: 100dvh; padding: 24px; }
-.auth-wrap { width: 100%; max-width: 420px; }
-.brand {
-  display:flex; align-items:center; gap:10px; margin-bottom: 6px;
+button {
+  background: var(--accent);
+  border: none;
+  cursor: pointer;
 }
-.brand svg { width: 28px; height: 28px; }
-.subtitle { margin: 0 0 16px; color: var(--muted); font-size: 0.95rem; }
 
-.card {
+/* Alertes génériques */
+.alert {
+  padding: 10px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+
+.alert.error {
+  background: #2a1212;
+  color: #ffd5d2;
+  border: 1px solid #4a1a1a;
+}
+
+.alert.success {
+  background: #112a16;
+  color: #d6ffe1;
+  border: 1px solid #1b4a2a;
+}
+
+
+/* =========================================
+   2. Page login / authentification
+========================================= */
+
+.page-auth {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px;
+}
+
+.auth-wrap {
+  width: 100%;
+  max-width: 420px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.brand svg {
+  width: 28px;
+  height: 28px;
+}
+
+.subtitle {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+/* Carte de login (on écrase un peu la .card de base) */
+.page-auth .card {
   background: var(--card);
   border: 1px solid #e6e8eb;
   border-radius: 16px;
@@ -47,31 +145,92 @@ button{background:var(--accent);border:none;cursor:pointer}
   padding: 22px;
 }
 
-.card form { display: grid; gap: 12px; }
-.form-group label { font-size: .9rem; color: var(--muted); margin-bottom: 6px; display:block; }
-.input { height: 44px; width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #d0d7de; background: #fff; color: var(--text); }
-.input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(47,129,247,.15); }
-button.btn { height: 44px; border-radius: 10px; font-weight: 600; }
-.btn-primary { background: var(--accent); color: #fff; border: none; }
-.btn-primary:focus { outline: none; box-shadow: 0 0 0 3px rgba(47,129,247,.3); }
+.card form {
+  display: grid;
+  gap: 12px;
+}
 
-.auth-extra { display:flex; justify-content:space-between; align-items:center; margin-top: 6px; }
-.help-links a { color: var(--accent); font-size: .9rem; }
-.footer-note { margin-top: 12px; color: var(--muted); font-size: .85rem; text-align: center; }
+.form-group label {
+  font-size: .9rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+  display: block;
+}
 
-.alert { border-radius: 10px; }
-.alert.error{ background:#fde8e7; color:#7a271a; border:1px solid #f4c7c5; }
+.input {
+  height: 44px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #d0d7de;
+  background: #fff;
+  color: var(--text);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(47, 129, 247, .15);
+}
+
+button.btn {
+  height: 44px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+}
+
+.btn-primary:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(47, 129, 247, .3);
+}
+
+.auth-extra {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.help-links a {
+  color: var(--accent);
+  font-size: .9rem;
+}
+
+.footer-note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: .85rem;
+  text-align: center;
+}
+
+/* Alertes login (plus soft) */
+.page-auth .alert.error {
+  background: #fde8e7;
+  color: #7a271a;
+  border: 1px solid #f4c7c5;
+}
 
 
-/* === Thème clair global (même vibe que le login) === */
+/* =========================================
+   3. Thème clair global (pour dashboard / pré-adm)
+========================================= */
+
+/* Activation du thème clair pour un body : <body class="page theme-light"> */
 .page.theme-light {
-  --bg: #f6f8fb;
-  --card: #ffffff;
-  --text: #0d1117;
-  --muted: #57606a;
+  --bg:     #f6f8fb;
+  --card:   #ffffff;
+  --text:   #0d1117;
+  --muted:  #57606a;
   --accent: #2f81f7;
-  --error: #b42318;
-  --ok: #1a7f37;
+  --error:  #b42318;
+  --ok:     #1a7f37;
+
   background:
     radial-gradient(1200px 600px at 10% -10%, #e9f2ff 0%, transparent 60%),
     radial-gradient(900px 500px at 110% 20%, #e6fff5 0%, transparent 55%),
@@ -79,72 +238,172 @@ button.btn { height: 44px; border-radius: 10px; font-weight: 600; }
   color: var(--text);
 }
 
-/* Topbar */
-.topbar {
-  position: sticky; top: 0; z-index: 50;
-  display:flex; justify-content:space-between; align-items:center;
-  padding:12px 16px;
-  background: rgba(255,255,255,.75);
+/* Topbar version claire pour les pages .page.theme-light */
+.page.theme-light .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, .75);
   backdrop-filter: blur(6px);
-  border-bottom:1px solid #e6e8eb;
+  border-bottom: 1px solid #e6e8eb;
 }
-.brand-inline { display:flex; align-items:center; gap:10px; }
-.brand-inline img { height:28px; }
-.brand-inline span { font-weight:700; letter-spacing:.2px; }
 
-/* Conteneur */
-.container { max-width:1100px; margin:24px auto; padding:0 16px; }
+.brand-inline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 
-/* Hero bandeau */
+.brand-inline img {
+  height: 28px;
+}
+
+.brand-inline span {
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+
+/* Conteneur un poil plus large en thème clair */
+.page.theme-light .container {
+  max-width: 1100px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+/* Cartes version claire (dashboard / pré-adm) */
+.page.theme-light .card {
+  background: var(--card);
+  padding: 16px;
+  border: 1px solid #e6e8eb;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(31, 50, 81, .06);
+  transform: translateY(0);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+
+.page.theme-light .card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(31, 50, 81, .10);
+}
+
+/* Hero bandeau dashboard */
 .hero {
-  display:flex; gap:20px; align-items:center; padding:18px;
-  background: linear-gradient(180deg,#ffffff, #f1f6ff);
-  border:1px solid #e6e8eb; border-radius:16px;
-  box-shadow: 0 10px 28px rgba(31,50,81,.06);
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  padding: 18px;
+  background: linear-gradient(180deg, #ffffff, #f1f6ff);
+  border: 1px solid #e6e8eb;
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(31, 50, 81, .06);
   animation: fadeIn .5s ease;
 }
-.hero img.illu { width:84px; height:84px; object-fit:cover; border-radius:12px; border:1px solid #e6e8eb; }
-.pill { display:inline-block; padding:4px 10px; border-radius:999px; background:#e9f2ff; color:#114aa4; font-weight:600; font-size:.8rem; border:1px solid #cfe1ff; }
 
-/* Grid cartes */
-.grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }
-.card {
-  background: var(--card); padding:16px; border:1px solid #e6e8eb; border-radius:14px;
-  box-shadow:0 10px 28px rgba(31,50,81,.06);
-  transform: translateY(0); transition: transform .15s ease, box-shadow .15s ease;
+.hero img.illu {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid #e6e8eb;
 }
-.card:hover { transform: translateY(-2px); box-shadow:0 16px 34px rgba(31,50,81,.10); }
 
-.card .stat { display:flex; align-items:center; gap:12px; }
+/* Pill générique (ex : rôle / info) */
+.pill {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e9f2ff;
+  color: #114aa4;
+  font-weight: 600;
+  font-size: .8rem;
+  border: 1px solid #cfe1ff;
+}
+
+/* Grille de stats dashboard (réutilise .grid) */
+.stat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .stat .icon {
-  width:38px; height:38px; border-radius:10px; display:grid; place-items:center;
-  background:#eef4ff; color:#2f81f7; border:1px solid #d9e6ff;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: #eef4ff;
+  color: #2f81f7;
+  border: 1px solid #d9e6ff;
 }
-.stat .value { font-size:1.6rem; font-weight:800; line-height:1; }
-.stat .label { color: var(--muted); font-size:.9rem; }
 
-/* Actions rapides */
-.actions { display:flex; flex-wrap:wrap; gap:10px; }
+.stat .value {
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.stat .label {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+/* Boutons (version claire) */
 .btn {
-  display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 14px;
-  background:#ffffff; color:var(--text); border:1px solid #d0d7de; border-radius:10px; font-weight:600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  background: #ffffff;
+  color: var(--text);
+  border: 1px solid #d0d7de;
+  border-radius: 10px;
+  font-weight: 600;
 }
-.btn-primary { background:var(--accent); color:#fff; border:none; }
-.btn:focus { outline:none; box-shadow:0 0 0 3px rgba(47,129,247,.20); }
 
-/* Liste récente */
-.list { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
-.item { display:flex; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px dashed #e6e8eb; }
-.item:last-child { border-bottom:none; }
-.item .meta { color:var(--muted); font-size:.9rem; }
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+}
 
-/* Petites animations douces */
-@keyframes fadeIn { from {opacity:0; transform: translateY(4px);} to {opacity:1; transform:none;} }
-.fade-in { animation: fadeIn .4s ease both; }
-.pulse { animation: pulse 1.6s ease-in-out infinite; }
-@keyframes pulse { 0%,100%{opacity:.7} 50%{opacity:1} }
+.btn:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(47, 129, 247, .20);
+}
 
-/* Fix champs noirs en thème clair */
+/* Liste d'éléments récents */
+.list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px dashed #e6e8eb;
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.item .meta {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+/* Fix champs en thème clair */
 .theme-light input,
 .theme-light select,
 .theme-light textarea {
@@ -152,9 +411,36 @@ button.btn { height: 44px; border-radius: 10px; font-weight: 600; }
   color: #0d1117 !important;
   border: 1px solid #d0d7de !important;
 }
-.theme-light input::placeholder,
-.theme-light textarea::placeholder { color:#8c96a0; }
 
+.theme-light input::placeholder,
+.theme-light textarea::placeholder {
+  color: #8c96a0;
+}
+
+/* Champs linkés (personne de confiance = même que personne à prévenir) */
 .readonly-linked {
-    background-color: #f3f4f6;
+  background-color: #f3f4f6;
+}
+
+
+/* =========================================
+   4. Animations douces
+========================================= */
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.fade-in {
+  animation: fadeIn .4s ease both;
+}
+
+.pulse {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: .7; }
+  50%      { opacity: 1; }
 }
