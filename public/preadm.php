@@ -28,8 +28,12 @@ function nir_is_valid($nir_raw, $civilite, $dob, &$err=null){
   if (!preg_match('/^\d{15}$/', $nir)) { $err='format (15 chiffres)'; return false; }
 
   $n13 = substr($nir,0,13); $cle=(int)substr($nir,13,2);
-  $mod=0; for($i=0;$i<13;$i++){ $mod = ($mod*10 + (int)$n13[$i]) % 97; }
-  $calc = 97 - $mod; if ($calc===97) $calc=0;
+  $mod=0;
+  for($i=0;$i<13;$i++){
+    $mod = ($mod*10 + (int)$n13[$i]) % 97;
+  }
+  $calc = 97 - $mod;
+  if ($calc===97) $calc=0;
   if ($calc!==$cle){ $err='clé 97'; return false; }
 
   $c = strtoupper(trim((string)$civilite));
@@ -66,9 +70,6 @@ $errors = [];
 
 /* ---------- Pré-chargement en mode édition ---------- */
 if ($isEdit && empty($_SESSION['preadm_loaded'])) {
-    // On charge la pré-admission + patient + personnes + couverture
-    // Connexion mysqli supposée dans $conn
-    global $conn;
 
     // 1) PreAdmission
     $sql = "SELECT id_preadm,num_secu,id_medecin,id_type_hosp,id_chambre,
@@ -182,6 +183,17 @@ if ($isEdit && empty($_SESSION['preadm_loaded'])) {
         }
         $st->close();
 
+        // Détection auto "même personne" (basée sur les principaux champs)
+        $same_contact_conf = (
+          $prev['nom']   === $conf['nom']   &&
+          $prev['prenom']=== $conf['prenom']&&
+          digits($prev['tel']) === digits($conf['tel']) &&
+          $prev['num']   === $conf['num']   &&
+          $prev['rue']   === $conf['rue']   &&
+          $prev['ville'] === $conf['ville'] &&
+          $prev['cp']    === $conf['cp']
+        ) ? 1 : 0;
+
         // s2 : patient & contacts
         $_SESSION['preadm']['s2'] = [
             'civilite'          => $p['civilite'] ?? '',
@@ -225,6 +237,8 @@ if ($isEdit && empty($_SESSION['preadm_loaded'])) {
             'rueadresse_persconf'    => $conf['rue'],
             'villeadresse_persconf'  => $conf['ville'],
             'cpadresse_persconf'     => $conf['cp'],
+            // flag même personne
+            'same_contact_conf'      => $same_contact_conf,
         ];
 
         // s3 : couverture
@@ -268,7 +282,7 @@ if ($res=$conn->query("SELECT id_medecin FROM EntiteMedecin ORDER BY id_medecin"
 if ($_SERVER['REQUEST_METHOD']==='POST') {
 
   if (isset($_POST['nav_prev'])) {
-    header('Location: preadm.php?step='.max(1,$step-1)); exit;
+    header('Location: preadm.php?step='.max(1,$step-1).($isEdit ? '&id_preadm='.$id_preadm : '')); exit;
   }
 
   /* Étape 1 */
@@ -289,7 +303,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 
     if (!$errors){
       $_SESSION['preadm']['s1']=$d;
-      header('Location: preadm.php?step=2'); exit;
+      header('Location: preadm.php?step=2'.($isEdit ? '&id_preadm='.$id_preadm : '')); exit;
     }
   }
 
@@ -305,7 +319,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       'prev_num'=>$F('numadresse_contact'),'prev_rue'=>$F('rueadresse_contact'),'prev_ville'=>$F('villeadresse_contact'),'prev_cp'=>$F('cpadresse_contact'),
       'conf_nom'=>$F('nomconf'),'conf_prenom'=>$F('prenomconf'),'conf_tel'=>$F('telephoneconf'),
       'conf_num'=>$F('numadresse_persconf'),'conf_rue'=>$F('rueadresse_persconf'),'conf_ville'=>$F('villeadresse_persconf'),'conf_cp'=>$F('cpadresse_persconf'),
-      // on garde aussi les clés utilisées plus haut pour cohérence éventuelle
+      // mapping formulaire
       'nomcontact'=>$F('nomcontact'),'prenomcontact'=>$F('prenomcontact'),'telephonecontact'=>$F('telephonecontact'),
       'numadresse_contact'=>$F('numadresse_contact'),'rueadresse_contact'=>$F('rueadresse_contact'),
       'villeadresse_contact'=>$F('villeadresse_contact'),'cpadresse_contact'=>$F('cpadresse_contact'),
@@ -313,18 +327,49 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       'numadresse_persconf'=>$F('numadresse_persconf'),'rueadresse_persconf'=>$F('rueadresse_persconf'),
       'villeadresse_persconf'=>$F('villeadresse_persconf'),'cpadresse_persconf'=>$F('cpadresse_persconf'),
     ];
+    // case "même personne"
+    $d['same_contact_conf'] = isset($_POST['same_contact_conf']) ? 1 : 0;
+    $same = $d['same_contact_conf'] == 1;
+
     if (!$d['civilite']) $errors[]="Civilité requise";
     if (!$d['nom_naissance'] || !$d['prenom']) $errors[]="Nom/prénom requis";
     if (!$d['date_naissance'] || !preg_match('/^\d{4}-\d{2}-\d{2}$/',$d['date_naissance'])) $errors[]="Date naissance invalide";
     if (!$d['adresse'] || !$d['cp'] || !$d['ville']) $errors[]="Adresse complète requise";
     if ($d['email'] && !filter_var($d['email'], FILTER_VALIDATE_EMAIL)) $errors[]="Email invalide";
     if ($d['telephone'] && !tel_ok($d['telephone'])) $errors[]="Téléphone patient invalide (10 chiffres)";
-    if (!$d['prev_nom']||!$d['prev_prenom']||!tel_ok($d['prev_tel'])) $errors[]="Personne à prévenir : nom/prénom/téléphone requis";
-    if (!$d['conf_nom']||!$d['conf_prenom']||!tel_ok($d['conf_tel'])) $errors[]="Personne de confiance : nom/prénom/téléphone requis";
+
+    // Personne à prévenir : toujours obligatoire
+    if (!$d['prev_nom']||!$d['prev_prenom']||!tel_ok($d['prev_tel'])) {
+        $errors[]="Personne à prévenir : nom/prénom/téléphone requis";
+    }
+
+    if ($same) {
+        // On copie les infos de la personne à prévenir vers personne de confiance
+        $d['conf_nom']  = $d['prev_nom'];
+        $d['conf_prenom'] = $d['prev_prenom'];
+        $d['conf_tel']  = $d['prev_tel'];
+        $d['conf_num']  = $d['prev_num'];
+        $d['conf_rue']  = $d['prev_rue'];
+        $d['conf_ville']= $d['prev_ville'];
+        $d['conf_cp']   = $d['prev_cp'];
+
+        $d['nomconf']              = $d['prev_nom'];
+        $d['prenomconf']           = $d['prev_prenom'];
+        $d['telephoneconf']        = $d['prev_tel'];
+        $d['numadresse_persconf']  = $d['prev_num'];
+        $d['rueadresse_persconf']  = $d['prev_rue'];
+        $d['villeadresse_persconf']= $d['prev_ville'];
+        $d['cpadresse_persconf']   = $d['prev_cp'];
+    } else {
+        // Cas normal : on vérifie personne de confiance séparément
+        if (!$d['conf_nom']||!$d['conf_prenom']||!tel_ok($d['conf_tel'])) {
+            $errors[]="Personne de confiance : nom/prénom/téléphone requis";
+        }
+    }
 
     if (!$errors){
       $_SESSION['preadm']['s2']=$d;
-      header('Location: preadm.php?step=3'); exit;
+      header('Location: preadm.php?step=3'.($isEdit ? '&id_preadm='.$id_preadm : '')); exit;
     }
   }
 
@@ -349,7 +394,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 
     if (!$errors){
       $_SESSION['preadm']['s3']=$d;
-      header('Location: preadm.php?step=4'); exit;
+      header('Location: preadm.php?step=4'.($isEdit ? '&id_preadm='.$id_preadm : '')); exit;
     }
   }
 
@@ -575,8 +620,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
     .input,select{padding:10px;border:1px solid #d0d7de;border-radius:10px;background:#fff}
     label{font-size:.9rem;color:#57606a;margin-bottom:4px;display:block}
-    .btn-primary{background:#2f81f7;color:#fff;border:none;border-radius:10px;height:42px;padding:0 16px;font-weight:700}
-    .btn{border:1px solid #d0d7de;border-radius:10px;height:42px;padding:0 14px;background:#fff}
+    .btn-primary{background:#2f81f7;color:#fff;border:none;border-radius:10px;height:42px;padding:0 16px;font-weight:700;cursor:pointer}
+    .btn{border:1px solid #d0d7de;border-radius:10px;height:42px;padding:0 14px;background:#fff;cursor:pointer}
     .errors{background:#fde8e7;border:1px solid #f4c7c5;color:#7a271a;border-radius:10px;padding:10px;margin-bottom:12px}
     .muted{color:#57606a}
     .topbar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid #e6e8eb}
@@ -619,7 +664,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
           <div><label>Heure de l’intervention</label><input class="input" type="time" name="heure_intervention" value="<?=v('s1','heure_intervention')?>"></div>
           <div>
             <label>Médecin *</label>
-            <select name="id_medecin" required>
+            <select name="id_medecin" class="input" required>
               <option value="">Choix</option>
               <?php foreach($medecins as $m): ?>
               <option value="<?=$m['id_medecin']?>" <?= v('s1','id_medecin')==$m['id_medecin']?'selected':'' ?>>Médecin #<?=$m['id_medecin']?></option>
@@ -630,7 +675,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         <div class="grid2" style="margin-top:10px">
           <div>
             <label>Type d’hospitalisation *</label>
-            <select name="id_type_hosp" required>
+            <select name="id_type_hosp" class="input" required>
               <option value="">Choix</option>
               <?php foreach($types as $t): ?>
               <option value="<?=$t['id_type_hosp']?>" <?= v('s1','id_type_hosp')==$t['id_type_hosp']?'selected':'' ?>><?=h($t['libelle'])?></option>
@@ -639,7 +684,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
           </div>
           <div>
             <label>Chambre particulière ?</label>
-            <select name="id_chambre">
+            <select name="id_chambre" class="input">
               <option value="">Aucune préférence</option>
               <?php foreach($chambres as $c): ?>
               <option value="<?=$c['id_chambre']?>" <?= v('s1','id_chambre')==$c['id_chambre']?'selected':'' ?>>
@@ -656,7 +701,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         <h2>Informations patient</h2>
         <div class="grid3">
           <div><label>Civilité *</label>
-            <select name="civilite" required>
+            <select name="civilite" class="input" required>
               <option value="">Choix</option>
               <?php foreach($civilites as $c): ?>
               <option value="<?=$c['code_civilite']?>" <?= v('s2','civilite')==$c['code_civilite']?'selected':'' ?>><?=h($c['libelle'])?></option>
@@ -699,6 +744,19 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         </div>
 
         <hr style="margin:16px 0;border:none;border-top:1px solid #e6e8eb">
+
+        <div style="margin:8px 0 12px;">
+          <label style="display:flex;align-items:center;gap:8px;font-size:.9rem;">
+            <input type="checkbox" name="same_contact_conf" value="1"
+                   <?= v('s2','same_contact_conf') ? 'checked' : '' ?>>
+            Utiliser la même personne que la personne à prévenir
+          </label>
+          <p class="muted" style="margin:4px 0 0;font-size:.8rem;">
+            Si coché, la personne de confiance sera identique à la personne à prévenir.
+          </p>
+        </div>
+
+        <hr style="margin:16px 0;border:none;border-top:1px solid #e6e8eb">
         <h3>Personne de confiance</h3>
         <div class="grid3">
           <div><label>Nom *</label><input class="input" name="nomconf" value="<?=v('s2','nomconf')?>" required></div>
@@ -727,14 +785,14 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         </div>
         <div class="grid3" style="margin-top:10px">
           <div><label>Le patient est-il l’assuré ? *</label>
-            <select name="patient_est_assure" required>
+            <select name="patient_est_assure" class="input" required>
               <option value="">Choix</option>
               <option value="1" <?=v('s3','patient_est_assure')==='1'?'selected':''?>>Oui</option>
               <option value="0" <?=v('s3','patient_est_assure')==='0'?'selected':''?>>Non</option>
             </select>
           </div>
           <div><label>Patient en ALD ? *</label>
-            <select name="patient_en_ald" required>
+            <select name="patient_en_ald" class="input" required>
               <option value="">Choix</option>
               <option value="1" <?=v('s3','patient_en_ald')==='1'?'selected':''?>>Oui</option>
               <option value="0" <?=v('s3','patient_en_ald')==='0'?'selected':''?>>Non</option>
@@ -775,5 +833,6 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     </div>
   </form>
 </main>
+<script src="assets/js/preadm.js"></script>
 </body>
 </html>

@@ -154,3 +154,7 @@ button.btn { height: 44px; border-radius: 10px; font-weight: 600; }
 }
 .theme-light input::placeholder,
 .theme-light textarea::placeholder { color:#8c96a0; }
+
+.readonly-linked {
+    background-color: #f3f4f6;
+}
