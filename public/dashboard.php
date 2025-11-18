@@ -2,6 +2,19 @@
 require_once '../includes/db.php';
 require_once '../includes/auth.php';
 require_login();
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
+// CSRF pour les futures pages de confirmation
+if (empty($_SESSION['csrf'])) {
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+}
+
+$roleLabel = $_SESSION['role_label'] ?? '';
+$canManagePreadm = in_array($roleLabel, ['ADMIN', 'SECRETAIRE'], true);
+
 ?>
 <!doctype html>
 <html lang="fr">
@@ -10,16 +23,20 @@ require_login();
   <title>Dashboard — LPF Clinique</title>
   <link rel="stylesheet" href="assets/css/style.css">
   <style>
-    body { background: #f7f9fb; color:#1d2a35; font-family: "Inter", sans-serif; margin:0; }
+    body { background:#f7f9fb; color:#1d2a35; font-family:"Inter",sans-serif; margin:0; }
     .topbar { display:flex; justify-content:space-between; align-items:center; padding:14px 28px; background:#fff;
               box-shadow:0 2px 8px rgba(0,0,0,.05); position:sticky; top:0; z-index:50; }
     .brand-inline { display:flex; align-items:center; gap:10px; font-weight:700; font-size:1.1rem; }
     .brand-inline img { height:30px; }
     .pill { background:#e8f0fe; color:#1a73e8; padding:6px 14px; border-radius:999px; font-weight:600; font-size:.9rem; }
-    .btn { padding:8px 16px; border-radius:8px; border:1px solid #d0d7de; background:#fff; cursor:pointer; font-weight:600; transition:.2s; text-decoration:none; color:#1d2a35; }
+    .btn { padding:8px 16px; border-radius:8px; border:1px solid #d0d7de; background:#fff;
+           cursor:pointer; font-weight:600; transition:.2s; text-decoration:none; color:#1d2a35; display:inline-block; }
     .btn:hover { background:#f1f3f6; }
     .btn-primary { background:#1a73e8; color:#fff; border:none; }
     .btn-primary:hover { background:#0f5cd3; }
+    .btn-danger { background:#d93025; color:#fff; border:none; }
+    .btn-danger:hover { background:#b2221a; }
+    .btn-sm { padding:4px 10px; font-size:.85rem; }
     .container { max-width:900px; margin:32px auto; padding:0 20px; }
     .card { background:#fff; border-radius:16px; box-shadow:0 4px 18px rgba(0,0,0,.06); padding:20px; margin-bottom:20px; transition:.3s; }
     .card:hover { transform:translateY(-2px); box-shadow:0 6px 24px rgba(0,0,0,.08); }
@@ -36,6 +53,7 @@ require_login();
     .hero img { width:90px; height:90px; object-fit:cover; border-radius:50%; box-shadow:0 2px 8px rgba(0,0,0,.1); }
     .muted { color:#667781; font-size:.9rem; }
     h1,h2,h3 { margin:0 0 10px; }
+    .actions-line { display:flex; gap:8px; margin-top:4px; }
   </style>
 </head>
 
@@ -46,30 +64,32 @@ require_login();
     <span>LPF Clinique — Console</span>
   </div>
   <nav style="display:flex; gap:12px; align-items:center;">
-    <?php if ($_SESSION['role_label']==='ADMIN'): ?>
+    <?php if ($roleLabel === 'ADMIN'): ?>
       <a class="btn" href="signup.php">Créer un compte</a>
     <?php endif; ?>
-    <span class="pill"><?= htmlspecialchars($_SESSION['role_label']) ?></span>
+    <span class="pill"><?= htmlspecialchars($roleLabel) ?></span>
     <a class="btn" href="logout.php">Déconnexion</a>
   </nav>
 </header>
 
 <main class="container">
-  <section class="hero fade-in">
-    <img src="assets/img/dashboard_hero.jpg" alt="Clinique" onerror="this.style.display='none'">
+  <section class="hero">
+    <img src="assets/img/dashboard_hero.jpg" alt="Clinique">
     <div>
-      <h1>Bonjour, <?= htmlspecialchars($_SESSION['email']) ?></h1>
+      <h1>Bonjour, <?= htmlspecialchars($_SESSION['email'] ?? '') ?></h1>
       <p class="muted">Nous sommes le <?= date('d/m/Y') ?> • Accès sécurisé au SI de la clinique.</p>
     </div>
   </section>
 
   <?php
   // ---- Compteurs globaux ----
-  $totPatients = $patFuturs = 0;
+  $totPatients = 0;
+  $patFuturs   = 0;
 
   if ($res = $conn->query("SELECT COUNT(*) AS total FROM Patient")) {
-    $totPatients = (int)$res->fetch_assoc()['total'];
-    $res->close();
+      $row = $res->fetch_assoc();
+      $totPatients = (int)$row['total'];
+      $res->close();
   }
 
   if ($res = $conn->query("
@@ -77,9 +97,10 @@ require_login();
       FROM PreAdmission
       WHERE date_hospitalisation > CURDATE()
         AND statut <> 'ANNULEE'
-    ")) {
-    $patFuturs = (int)$res->fetch_assoc()['total'];
-    $res->close();
+  ")) {
+      $row = $res->fetch_assoc();
+      $patFuturs = (int)$row['total'];
+      $res->close();
   }
   ?>
 
@@ -108,9 +129,12 @@ require_login();
   <?php
   // ---- Pré-admissions à venir ----
   $upcoming = [];
-  $q = "
-    SELECT pr.id_preadm, pr.date_hospitalisation, pr.heure_intervention,
-           p.nom_naissance, p.prenom
+  $sqlUpcoming = "
+    SELECT pr.id_preadm,
+           pr.date_hospitalisation,
+           pr.heure_intervention,
+           p.nom_naissance,
+           p.prenom
     FROM PreAdmission pr
     JOIN Patient p ON p.num_secu = pr.num_secu
     WHERE pr.date_hospitalisation >= CURDATE()
@@ -118,9 +142,12 @@ require_login();
     ORDER BY pr.date_hospitalisation, pr.heure_intervention
     LIMIT 5
   ";
-  if ($res = $conn->query($q)) {
-    while ($row = $res->fetch_assoc()) $upcoming[] = $row;
-    $res->close();
+
+  if ($res = $conn->query($sqlUpcoming)) {
+      while ($row = $res->fetch_assoc()) {
+          $upcoming[] = $row;
+      }
+      $res->close();
   }
   ?>
 
@@ -134,8 +161,26 @@ require_login();
           <li class="item">
             <strong><?= htmlspecialchars($u['prenom'].' '.$u['nom_naissance']) ?></strong>
             — <?= date('d/m/Y', strtotime($u['date_hospitalisation'])) ?>
-            <?php if ($u['heure_intervention']) echo ' · '.substr($u['heure_intervention'],0,5); ?>
+            <?php if (!empty($u['heure_intervention'])): ?>
+              · <?= htmlspecialchars(substr($u['heure_intervention'], 0, 5)) ?>
+            <?php endif; ?>
             <span class="meta">#<?= (int)$u['id_preadm'] ?></span>
+
+            <?php if ($canManagePreadm): ?>
+              <div class="actions-line">
+                <!-- Modifier : redirection vers une page de confirmation d’édition ou direct vers edit -->
+                <a class="btn btn-sm btn-primary"
+                   href="preadmission_edit_confirm.php?id_preadm=<?= (int)$u['id_preadm'] ?>">
+                  Modifier
+                </a>
+
+                <!-- Supprimer : passe par une page de confirmation serveur -->
+                <a class="btn btn-sm btn-danger"
+                   href="preadmission_delete_confirm.php?id_preadm=<?= (int)$u['id_preadm'] ?>">
+                  Supprimer
+                </a>
+              </div>
+            <?php endif; ?>
           </li>
         <?php endforeach; ?>
       </ul>
@@ -146,8 +191,10 @@ require_login();
   <section class="card">
     <h2>Actions rapides</h2>
     <div style="display:flex; gap:10px; flex-wrap:wrap;">
-      <a class="btn btn-primary" href="preadm.php">Nouvelle pré-admission</a>
-      <a class="btn" href="preadm.php">Créer un patient</a>
+      <?php if ($canManagePreadm): ?>
+        <a class="btn btn-primary" href="preadm.php">Nouvelle pré-admission</a>
+      <?php endif; ?>
+      <a class="btn" href="patient_new.php">Créer un patient</a>
     </div>
   </section>
 </main>
