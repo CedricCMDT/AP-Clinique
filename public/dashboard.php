@@ -72,11 +72,27 @@ $canManagePreadm = in_array($roleLabel, ['ADMIN', 'SECRETAIRE'], true);
   </nav>
 </header>
 
+<?php
+$email = $_SESSION['email'] ?? '';
+$displayName = '';
+
+if (!empty($email)) {
+    // tout ce qu'il y a avant le @
+    $local = explode('@', $email)[0];
+
+    // si format type "jackeline.dupont", on remplace les points par des espaces
+    $local = str_replace('.', ' ', $local);
+
+    // Met en majuscule la première lettre de chaque mot (UTF-8 friendly)
+    $displayName = mb_convert_case($local, MB_CASE_TITLE, 'UTF-8');
+}
+?>
+
 <main class="container">
   <section class="hero">
-    <img src="assets/img/dashboard_hero.jpg" alt="Clinique">
+    <img src="../public/assets/img/LPFS_logo.png" alt="Clinique">
     <div>
-      <h1>Bonjour, <?= htmlspecialchars($_SESSION['email'] ?? '') ?></h1>
+      <h1>Bonjour, <?= htmlspecialchars($displayName ?: 'Utilisateur') ?></h1>
       <p class="muted">Nous sommes le <?= date('d/m/Y') ?> • Accès sécurisé au SI de la clinique.</p>
     </div>
   </section>
@@ -194,7 +210,6 @@ $canManagePreadm = in_array($roleLabel, ['ADMIN', 'SECRETAIRE'], true);
       <?php if ($canManagePreadm): ?>
         <a class="btn btn-primary" href="preadm.php">Nouvelle pré-admission</a>
       <?php endif; ?>
-      <a class="btn" href="patient_new.php">Créer un patient</a>
     </div>
   </section>
 </main>

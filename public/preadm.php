@@ -5,14 +5,16 @@
    - Patient(num_secu PK)
    - CouvertureSociale(num_secu PK)
    - Documents(num_secu PK)
-   - PersAPrevenir(num_secu FK) / PersConfiance(num_secu FK)
+   - PersAPrevenir(num_secu PK?) / PersConfiance(num_secu PK?)
    - PreAdmission(id_preadm AI PK, num_secu FK, …)
 ==========================================*/
 require_once '../includes/db.php';
 require_once '../includes/auth.php';
 require_login();
 
-if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
 
 /* ---------- Helpers ---------- */
 function h($v){ return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
@@ -42,19 +44,225 @@ function nir_is_valid($nir_raw, $civilite, $dob, &$err=null){
   return true;
 }
 
-function v($step,$key,$def=''){ return h($_SESSION['preadm'][$step][$key] ?? $def); }
+function v($step,$key,$def=''){
+  return h($_SESSION['preadm'][$step][$key] ?? $def);
+}
 
 /* ---------- State ---------- */
 $_SESSION['preadm'] = $_SESSION['preadm'] ?? ['s1'=>[], 's2'=>[], 's3'=>[]];
+
+// mode édition ?
+$id_preadm = isset($_GET['id_preadm'])
+  ? (int)$_GET['id_preadm']
+  : (int)($_SESSION['preadm_id'] ?? 0);
+
+$isEdit = $id_preadm > 0;
+if ($isEdit) {
+    $_SESSION['preadm_id'] = $id_preadm;
+}
+
 $step   = max(1, min(4, (int)($_GET['step'] ?? 1)));
 $errors = [];
 
+/* ---------- Pré-chargement en mode édition ---------- */
+if ($isEdit && empty($_SESSION['preadm_loaded'])) {
+    // On charge la pré-admission + patient + personnes + couverture
+    // Connexion mysqli supposée dans $conn
+    global $conn;
+
+    // 1) PreAdmission
+    $sql = "SELECT id_preadm,num_secu,id_medecin,id_type_hosp,id_chambre,
+                   date_hospitalisation,heure_intervention,
+                   id_personne_conf,id_personne_prev
+            FROM PreAdmission
+            WHERE id_preadm = ?
+            LIMIT 1";
+    $st = $conn->prepare($sql);
+    $st->bind_param("i", $id_preadm);
+    $st->execute();
+    $res = $st->get_result();
+    $pa  = $res->fetch_assoc();
+    $st->close();
+
+    if ($pa) {
+        // s1 : hospitalisation
+        $_SESSION['preadm']['s1'] = [
+            'date_hospitalisation' => $pa['date_hospitalisation'] ?? '',
+            'heure_intervention'   => substr((string)($pa['heure_intervention'] ?? ''),0,5),
+            'id_medecin'           => (int)($pa['id_medecin'] ?? 0),
+            'id_type_hosp'         => (int)($pa['id_type_hosp'] ?? 0),
+            'id_chambre'           => $pa['id_chambre'] !== null ? (int)$pa['id_chambre'] : null,
+        ];
+
+        $num_secu = $pa['num_secu'];
+
+        // 2) Patient
+        $sql = "SELECT num_secu,civilite,nom_naissance,nom_epouse,prenom,
+                       date_naissance,adresse,cp,ville,email,telephone
+                FROM Patient
+                WHERE num_secu = ?
+                LIMIT 1";
+        $st = $conn->prepare($sql);
+        $st->bind_param("s", $num_secu);
+        $st->execute();
+        $res = $st->get_result();
+        $p   = $res->fetch_assoc();
+        $st->close();
+
+        // 3) Pers à prévenir / confiance
+        $prev = $conf = [
+            'nom'   => '', 'prenom' => '', 'tel' => '',
+            'num'   => '', 'rue'    => '', 'ville' => '', 'cp' => '',
+        ];
+
+        if (!empty($pa['id_personne_prev'])) {
+            $sql = "SELECT nom,prenom,telephone,numadresse,rue,ville,cp
+                    FROM Personne WHERE id_personne = ? LIMIT 1";
+            $st = $conn->prepare($sql);
+            $st->bind_param("i", $pa['id_personne_prev']);
+            $st->execute();
+            $res = $st->get_result();
+            if ($row = $res->fetch_assoc()) {
+                $prev = [
+                    'nom'   => $row['nom'] ?? '',
+                    'prenom'=> $row['prenom'] ?? '',
+                    'tel'   => $row['telephone'] ?? '',
+                    'num'   => $row['numadresse'] ?? '',
+                    'rue'   => $row['rue'] ?? '',
+                    'ville' => $row['ville'] ?? '',
+                    'cp'    => $row['cp'] ?? '',
+                ];
+            }
+            $st->close();
+        }
+
+        if (!empty($pa['id_personne_conf'])) {
+            $sql = "SELECT nom,prenom,telephone,numadresse,rue,ville,cp
+                    FROM Personne WHERE id_personne = ? LIMIT 1";
+            $st = $conn->prepare($sql);
+            $st->bind_param("i", $pa['id_personne_conf']);
+            $st->execute();
+            $res = $st->get_result();
+            if ($row = $res->fetch_assoc()) {
+                $conf = [
+                    'nom'   => $row['nom'] ?? '',
+                    'prenom'=> $row['prenom'] ?? '',
+                    'tel'   => $row['telephone'] ?? '',
+                    'num'   => $row['numadresse'] ?? '',
+                    'rue'   => $row['rue'] ?? '',
+                    'ville' => $row['ville'] ?? '',
+                    'cp'    => $row['cp'] ?? '',
+                ];
+            }
+            $st->close();
+        }
+
+        // 4) Couverture sociale
+        $cov = [
+            'organisme_ss'      => '',
+            'num_secu'          => $num_secu,
+            'patient_est_assure'=> '',
+            'patient_en_ald'    => '',
+            'nom_mutuelle'      => '',
+            'num_adherent'      => '',
+        ];
+
+        $sql = "SELECT organisme_ss,patient_est_assure,patient_en_ald,nom_mutuelle,num_adherent
+                FROM CouvertureSociale WHERE num_secu = ? LIMIT 1";
+        $st = $conn->prepare($sql);
+        $st->bind_param("s", $num_secu);
+        $st->execute();
+        $res = $st->get_result();
+        if ($row = $res->fetch_assoc()) {
+            $cov['organisme_ss']       = $row['organisme_ss'] ?? '';
+            $cov['patient_est_assure'] = (string)($row['patient_est_assure'] ?? '');
+            $cov['patient_en_ald']     = (string)($row['patient_en_ald'] ?? '');
+            $cov['nom_mutuelle']       = $row['nom_mutuelle'] ?? '';
+            $cov['num_adherent']       = $row['num_adherent'] ?? '';
+        }
+        $st->close();
+
+        // s2 : patient & contacts
+        $_SESSION['preadm']['s2'] = [
+            'civilite'          => $p['civilite'] ?? '',
+            'nom_naissance'     => $p['nom_naissance'] ?? '',
+            'nom_epouse'        => $p['nom_epouse'] ?? '',
+            'prenom'            => $p['prenom'] ?? '',
+            'date_naissance'    => $p['date_naissance'] ?? '',
+            'adresse'           => $p['adresse'] ?? '',
+            'cp'                => $p['cp'] ?? '',
+            'ville'             => $p['ville'] ?? '',
+            'email'             => $p['email'] ?? '',
+            'telephone'         => $p['telephone'] ?? '',
+            // personne à prévenir
+            'prev_nom'          => $prev['nom'],
+            'prev_prenom'       => $prev['prenom'],
+            'prev_tel'          => $prev['tel'],
+            'prev_num'          => $prev['num'],
+            'prev_rue'          => $prev['rue'],
+            'prev_ville'        => $prev['ville'],
+            'prev_cp'           => $prev['cp'],
+            // personne de confiance
+            'conf_nom'          => $conf['nom'],
+            'conf_prenom'       => $conf['prenom'],
+            'conf_tel'          => $conf['tel'],
+            'conf_num'          => $conf['num'],
+            'conf_rue'          => $conf['rue'],
+            'conf_ville'        => $conf['ville'],
+            'conf_cp'           => $conf['cp'],
+            // mapping pour les noms du formulaire
+            'nomcontact'             => $prev['nom'],
+            'prenomcontact'          => $prev['prenom'],
+            'telephonecontact'       => $prev['tel'],
+            'numadresse_contact'     => $prev['num'],
+            'rueadresse_contact'     => $prev['rue'],
+            'villeadresse_contact'   => $prev['ville'],
+            'cpadresse_contact'      => $prev['cp'],
+            'nomconf'                => $conf['nom'],
+            'prenomconf'             => $conf['prenom'],
+            'telephoneconf'          => $conf['tel'],
+            'numadresse_persconf'    => $conf['num'],
+            'rueadresse_persconf'    => $conf['rue'],
+            'villeadresse_persconf'  => $conf['ville'],
+            'cpadresse_persconf'     => $conf['cp'],
+        ];
+
+        // s3 : couverture
+        $_SESSION['preadm']['s3'] = [
+            'organisme_ss'      => $cov['organisme_ss'],
+            'num_secu'          => $cov['num_secu'],
+            'patient_est_assure'=> $cov['patient_est_assure'],
+            'patient_en_ald'    => $cov['patient_en_ald'],
+            'nom_mutuelle'      => $cov['nom_mutuelle'],
+            'num_adherent'      => $cov['num_adherent'],
+        ];
+
+        $_SESSION['preadm_loaded'] = true;
+    } else {
+        // id inexistant → on repasse en mode création
+        $isEdit = false;
+        unset($_SESSION['preadm_id'], $_SESSION['preadm_loaded']);
+    }
+}
+
 /* ---------- Listes ---------- */
 $types=$chambres=$civilites=$medecins=[];
-if ($res=$conn->query("SELECT id_type_hosp,libelle FROM TypeHospitalisation ORDER BY libelle")) { while($x=$res->fetch_assoc()) $types[]=$x; $res->close(); }
-if ($res=$conn->query("SELECT id_chambre,double_chambre FROM Chambre ORDER BY id_chambre")) { while($x=$res->fetch_assoc()) $chambres[]=$x; $res->close(); }
-if ($res=$conn->query("SELECT code_civilite,libelle FROM Civilite ORDER BY libelle")) { while($x=$res->fetch_assoc()) $civilites[]=$x; $res->close(); }
-if ($res=$conn->query("SELECT id_medecin FROM EntiteMedecin ORDER BY id_medecin")) { while($x=$res->fetch_assoc()) $medecins[]=$x; $res->close(); }
+if ($res=$conn->query("SELECT id_type_hosp,libelle FROM TypeHospitalisation ORDER BY libelle")) {
+    while($x=$res->fetch_assoc()) $types[]=$x;
+    $res->close();
+}
+if ($res=$conn->query("SELECT id_chambre,double_chambre FROM Chambre ORDER BY id_chambre")) {
+    while($x=$res->fetch_assoc()) $chambres[]=$x;
+    $res->close();
+}
+if ($res=$conn->query("SELECT code_civilite,libelle FROM Civilite ORDER BY libelle")) {
+    while($x=$res->fetch_assoc()) $civilites[]=$x;
+    $res->close();
+}
+if ($res=$conn->query("SELECT id_medecin FROM EntiteMedecin ORDER BY id_medecin")) {
+    while($x=$res->fetch_assoc()) $medecins[]=$x;
+    $res->close();
+}
 
 /* ---------- POST ---------- */
 if ($_SERVER['REQUEST_METHOD']==='POST') {
@@ -72,12 +280,17 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       'id_type_hosp'        =>(int)($_POST['id_type_hosp'] ?? 0),
       'id_chambre'          =>strlen($_POST['id_chambre'] ?? '') ? (int)$_POST['id_chambre'] : null,
     ];
-    if (!$d['date_hospitalisation'] || !preg_match('/^\d{4}-\d{2}-\d{2}$/',$d['date_hospitalisation'])) $errors[]="Date d'hospitalisation invalide";
-    if ($d['heure_intervention'] && !preg_match('/^\d{2}:\d{2}$/',$d['heure_intervention'])) $errors[]="Heure d'intervention invalide";
+    if (!$d['date_hospitalisation'] || !preg_match('/^\d{4}-\d{2}-\d{2}$/',$d['date_hospitalisation']))
+        $errors[]="Date d'hospitalisation invalide";
+    if ($d['heure_intervention'] && !preg_match('/^\d{2}:\d{2}$/',$d['heure_intervention']))
+        $errors[]="Heure d'intervention invalide";
     if ($d['id_medecin']<=0)   $errors[]="Choisir un médecin";
     if ($d['id_type_hosp']<=0) $errors[]="Choisir un type d'hospitalisation";
 
-    if (!$errors){ $_SESSION['preadm']['s1']=$d; header('Location: preadm.php?step=2'); exit; }
+    if (!$errors){
+      $_SESSION['preadm']['s1']=$d;
+      header('Location: preadm.php?step=2'); exit;
+    }
   }
 
   /* Étape 2 */
@@ -92,6 +305,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       'prev_num'=>$F('numadresse_contact'),'prev_rue'=>$F('rueadresse_contact'),'prev_ville'=>$F('villeadresse_contact'),'prev_cp'=>$F('cpadresse_contact'),
       'conf_nom'=>$F('nomconf'),'conf_prenom'=>$F('prenomconf'),'conf_tel'=>$F('telephoneconf'),
       'conf_num'=>$F('numadresse_persconf'),'conf_rue'=>$F('rueadresse_persconf'),'conf_ville'=>$F('villeadresse_persconf'),'conf_cp'=>$F('cpadresse_persconf'),
+      // on garde aussi les clés utilisées plus haut pour cohérence éventuelle
+      'nomcontact'=>$F('nomcontact'),'prenomcontact'=>$F('prenomcontact'),'telephonecontact'=>$F('telephonecontact'),
+      'numadresse_contact'=>$F('numadresse_contact'),'rueadresse_contact'=>$F('rueadresse_contact'),
+      'villeadresse_contact'=>$F('villeadresse_contact'),'cpadresse_contact'=>$F('cpadresse_contact'),
+      'nomconf'=>$F('nomconf'),'prenomconf'=>$F('prenomconf'),'telephoneconf'=>$F('telephoneconf'),
+      'numadresse_persconf'=>$F('numadresse_persconf'),'rueadresse_persconf'=>$F('rueadresse_persconf'),
+      'villeadresse_persconf'=>$F('villeadresse_persconf'),'cpadresse_persconf'=>$F('cpadresse_persconf'),
     ];
     if (!$d['civilite']) $errors[]="Civilité requise";
     if (!$d['nom_naissance'] || !$d['prenom']) $errors[]="Nom/prénom requis";
@@ -102,7 +322,10 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     if (!$d['prev_nom']||!$d['prev_prenom']||!tel_ok($d['prev_tel'])) $errors[]="Personne à prévenir : nom/prénom/téléphone requis";
     if (!$d['conf_nom']||!$d['conf_prenom']||!tel_ok($d['conf_tel'])) $errors[]="Personne de confiance : nom/prénom/téléphone requis";
 
-    if (!$errors){ $_SESSION['preadm']['s2']=$d; header('Location: preadm.php?step=3'); exit; }
+    if (!$errors){
+      $_SESSION['preadm']['s2']=$d;
+      header('Location: preadm.php?step=3'); exit;
+    }
   }
 
   /* Étape 3 */
@@ -110,13 +333,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     $d = [
       'organisme_ss'=>trim($_POST['organisme_ss'] ?? ''),
       'num_secu'    =>trim($_POST['num_secu'] ?? ''),
-      'patient_est_assure'=>(int)($_POST['patient_est_assure'] ?? -1),
-      'patient_en_ald'    =>(int)($_POST['patient_en_ald'] ?? -1),
+      'patient_est_assure'=>(string)($_POST['patient_est_assure'] ?? ''),
+      'patient_en_ald'    =>(string)($_POST['patient_en_ald'] ?? ''),
       'nom_mutuelle'=>trim($_POST['nom_mutuelle'] ?? ''),
       'num_adherent'=>trim($_POST['num_adherent'] ?? ''),
     ];
     if (!$d['organisme_ss']) $errors[]="Organisme de sécu requis";
-    if ($d['patient_est_assure']<0 || $d['patient_en_ald']<0) $errors[]="Champs assuré/ALD requis";
+    if ($d['patient_est_assure']==='' || $d['patient_en_ald']==='') $errors[]="Champs assuré/ALD requis";
 
     $s2=$_SESSION['preadm']['s2'] ?? [];
     $nir_err=null;
@@ -124,7 +347,10 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       $errors[]="Numéro de sécu invalide : $nir_err";
     }
 
-    if (!$errors){ $_SESSION['preadm']['s3']=$d; header('Location: preadm.php?step=4'); exit; }
+    if (!$errors){
+      $_SESSION['preadm']['s3']=$d;
+      header('Location: preadm.php?step=4'); exit;
+    }
   }
 
   /* Étape 4 : enregistrement */
@@ -138,8 +364,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         ? file_get_contents($_FILES[$name]['tmp_name'])
         : null;
     };
-    $ci=$blob('carte_identite'); $vit=$blob('carte_vitale'); $mut=$blob('carte_mutuelle');
-    $liv=$blob('livret_famille'); $aut=$blob('autorisation_soin'); $dec=$blob('decision_juge');
+    $ci =$blob('carte_identite');
+    $vit=$blob('carte_vitale');
+    $mut=$blob('carte_mutuelle');
+    $liv=$blob('livret_famille');
+    $aut=$blob('autorisation_soin');
+    $dec=$blob('decision_juge');
 
     try {
       mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
@@ -153,8 +383,11 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
       $s2['telephone']=substr(digits($s2['telephone']),0,10);
 
       $st=$conn->prepare("SELECT 1 FROM Patient WHERE num_secu=?");
-      $st->bind_param("s",$s3['num_secu']); $st->execute(); $st->store_result();
-      $exists=(bool)$st->num_rows; $st->close();
+      $st->bind_param("s",$s3['num_secu']);
+      $st->execute();
+      $st->store_result();
+      $exists=(bool)$st->num_rows;
+      $st->close();
 
       if ($exists){
         $sql="UPDATE Patient SET civilite=?,nom_naissance=?,nom_epouse=?,prenom=?,date_naissance=?,
@@ -186,65 +419,115 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
               nom_mutuelle=VALUES(nom_mutuelle),
               num_adherent=VALUES(num_adherent)";
       $st=$conn->prepare($sql);
+      $pea = (int)$s3['patient_est_assure'];
+      $ald = (int)$s3['patient_en_ald'];
       $st->bind_param("ssiiss",
-        $s3['num_secu'],$s3['organisme_ss'],$s3['patient_est_assure'],$s3['patient_en_ald'],$s3['nom_mutuelle'],$s3['num_adherent']
+        $s3['num_secu'],$s3['organisme_ss'],$pea,$ald,$s3['nom_mutuelle'],$s3['num_adherent']
       );
       $st->execute(); $st->close();
 
-    $ins_personne = function($n,$p,$t,$num,$rue,$ville,$cp) use($conn){
-      $num = strlen($num)? (int)$num : null;
-      $t = substr(preg_replace('/\D+/','',$t),0,10);
+      /* Personnes (dedup) */
+      $ins_personne = function($n,$p,$t,$num,$rue,$ville,$cp) use($conn){
+        $num = strlen($num)? (int)$num : null;
+        $t = substr(preg_replace('/\D+/','',$t),0,10);
 
-      // Vérifie si cette personne existe déjà
-      $sqlCheck = "SELECT id_personne FROM Personne 
-                  WHERE nom=? AND prenom=? AND telephone=? AND numadresse <=> ? 
-                  AND rue=? AND ville=? AND cp=?";
-      $st = $conn->prepare($sqlCheck);
-      $st->bind_param("sssisss", $n,$p,$t,$num,$rue,$ville,$cp);
-      $st->execute();
-      $st->bind_result($id_exist);
-      if ($st->fetch()) {
+        // Vérifie si cette personne existe déjà (mêmes coords)
+        $sqlCheck = "SELECT id_personne FROM Personne 
+                     WHERE nom=? AND prenom=? AND telephone=? AND numadresse <=> ?
+                       AND rue=? AND ville=? AND cp=?";
+        $st = $conn->prepare($sqlCheck);
+        $st->bind_param("sssisss", $n,$p,$t,$num,$rue,$ville,$cp);
+        $st->execute();
+        $st->bind_result($id_exist);
+        if ($st->fetch()) {
+          $st->close();
+          return $id_exist; // on réutilise la personne existante
+        }
         $st->close();
-        return $id_exist; // on réutilise la personne existante
-      }
-      $st->close();
 
-  // Sinon, on insère
-      $sql="INSERT INTO Personne (nom,prenom,telephone,numadresse,rue,ville,cp,email)
-            VALUES (?,?,?,?,?,?,?,NULL)";
+        // Sinon, on insère
+        $sql="INSERT INTO Personne (nom,prenom,telephone,numadresse,rue,ville,cp,email)
+              VALUES (?,?,?,?,?,?,?,NULL)";
+        $st=$conn->prepare($sql);
+        $st->bind_param("sssisss",$n,$p,$t,$num,$rue,$ville,$cp);
+        $st->execute();
+        $id=$st->insert_id;
+        $st->close();
+        return $id;
+      };
+
+      $id_prev=$ins_personne(
+        $s2['prev_nom'],$s2['prev_prenom'],$s2['prev_tel'],
+        $s2['prev_num'],$s2['prev_rue'],$s2['prev_ville'],$s2['prev_cp']
+      );
+      $id_conf=$ins_personne(
+        $s2['conf_nom'],$s2['conf_prenom'],$s2['conf_tel'],
+        $s2['conf_num'],$s2['conf_rue'],$s2['conf_ville'],$s2['conf_cp']
+      );
+
+      // PersAPrevenir / PersConfiance : upsert par num_secu
+      $sql="INSERT INTO PersAPrevenir(num_secu,id_personne) VALUES(?,?)
+            ON DUPLICATE KEY UPDATE id_personne=VALUES(id_personne)";
       $st=$conn->prepare($sql);
-      $st->bind_param("sssisss",$n,$p,$t,$num,$rue,$ville,$cp);
-      $st->execute();
-      $id=$st->insert_id;
-      $st->close();
-      return $id;
-    };
+      $st->bind_param("si",$s3['num_secu'],$id_prev);
+      $st->execute(); $st->close();
 
-      $id_prev=$ins_personne($s2['prev_nom'],$s2['prev_prenom'],$s2['prev_tel'],$s2['prev_num'],$s2['prev_rue'],$s2['prev_ville'],$s2['prev_cp']);
-      $id_conf=$ins_personne($s2['conf_nom'],$s2['conf_prenom'],$s2['conf_tel'],$s2['conf_num'],$s2['conf_rue'],$s2['conf_ville'],$s2['conf_cp']);
+      $sql="INSERT INTO PersConfiance(num_secu,id_personne) VALUES(?,?)
+            ON DUPLICATE KEY UPDATE id_personne=VALUES(id_personne)";
+      $st=$conn->prepare($sql);
+      $st->bind_param("si",$s3['num_secu'],$id_conf);
+      $st->execute(); $st->close();
 
-      $st=$conn->prepare("INSERT INTO PersAPrevenir(num_secu,id_personne) VALUES(?,?)");
-      $st->bind_param("si",$s3['num_secu'],$id_prev); $st->execute(); $st->close();
-      $st=$conn->prepare("INSERT INTO PersConfiance(num_secu,id_personne) VALUES(?,?)");
-      $st->bind_param("si",$s3['num_secu'],$id_conf); $st->execute(); $st->close();
-
-      /* PreAdmission */
+      /* PreAdmission : INSERT ou UPDATE selon mode */
       if (empty($s1['id_chambre'])){
-        $sql="INSERT INTO PreAdmission(num_secu,id_medecin,id_type_hosp,date_hospitalisation,heure_intervention,id_personne_conf,id_personne_prev,statut)
-              VALUES(?,?,?,?,?,?,?,'EN_COURS')";
-        $st=$conn->prepare($sql);
-        $st->bind_param("siissii",
-          $s3['num_secu'],$s1['id_medecin'],$s1['id_type_hosp'],
-          $s1['date_hospitalisation'],$s1['heure_intervention'],$id_conf,$id_prev
-        );
+        if ($isEdit && !empty($_SESSION['preadm_id'])) {
+          $sql="UPDATE PreAdmission
+                SET num_secu=?,id_medecin=?,id_type_hosp=?,
+                    date_hospitalisation=?,heure_intervention=?,
+                    id_personne_conf=?,id_personne_prev=?,statut='EN_COURS'
+                WHERE id_preadm=? LIMIT 1";
+          $st=$conn->prepare($sql);
+          $idPa = (int)$_SESSION['preadm_id'];
+          $st->bind_param("siissiii",
+            $s3['num_secu'],$s1['id_medecin'],$s1['id_type_hosp'],
+            $s1['date_hospitalisation'],$s1['heure_intervention'],
+            $id_conf,$id_prev,$idPa
+          );
+        } else {
+          $sql="INSERT INTO PreAdmission(num_secu,id_medecin,id_type_hosp,
+                                         date_hospitalisation,heure_intervention,
+                                         id_personne_conf,id_personne_prev,statut)
+                VALUES(?,?,?,?,?,?,?,'EN_COURS')";
+          $st=$conn->prepare($sql);
+          $st->bind_param("siissii",
+            $s3['num_secu'],$s1['id_medecin'],$s1['id_type_hosp'],
+            $s1['date_hospitalisation'],$s1['heure_intervention'],$id_conf,$id_prev
+          );
+        }
       } else {
-        $sql="INSERT INTO PreAdmission(num_secu,id_medecin,id_type_hosp,id_chambre,date_hospitalisation,heure_intervention,id_personne_conf,id_personne_prev,statut)
-              VALUES(?,?,?,?,?,?,?,?,'EN_COURS')";
-        $st=$conn->prepare($sql);
-        $st->bind_param("siiissii",
-          $s3['num_secu'],$s1['id_medecin'],$s1['id_type_hosp'],$s1['id_chambre'],
-          $s1['date_hospitalisation'],$s1['heure_intervention'],$id_conf,$id_prev
-        );
+        if ($isEdit && !empty($_SESSION['preadm_id'])) {
+          $sql="UPDATE PreAdmission
+                SET num_secu=?,id_medecin=?,id_type_hosp=?,id_chambre=?,
+                    date_hospitalisation=?,heure_intervention=?,
+                    id_personne_conf=?,id_personne_prev=?,statut='EN_COURS'
+                WHERE id_preadm=? LIMIT 1";
+          $st=$conn->prepare($sql);
+          $idPa = (int)$_SESSION['preadm_id'];
+          $st->bind_param("siiissiii",
+            $s3['num_secu'],$s1['id_medecin'],$s1['id_type_hosp'],$s1['id_chambre'],
+            $s1['date_hospitalisation'],$s1['heure_intervention'],$id_conf,$id_prev,$idPa
+          );
+        } else {
+          $sql="INSERT INTO PreAdmission(num_secu,id_medecin,id_type_hosp,id_chambre,
+                                         date_hospitalisation,heure_intervention,
+                                         id_personne_conf,id_personne_prev,statut)
+                VALUES(?,?,?,?,?,?,?,?,'EN_COURS')";
+          $st=$conn->prepare($sql);
+          $st->bind_param("siiissii",
+            $s3['num_secu'],$s1['id_medecin'],$s1['id_type_hosp'],$s1['id_chambre'],
+            $s1['date_hospitalisation'],$s1['heure_intervention'],$id_conf,$id_prev
+          );
+        }
       }
       $st->execute(); $st->close();
 
@@ -260,14 +543,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
                 autorisation_soin=VALUES(autorisation_soin),
                 decision_juge=VALUES(decision_juge)";
         $st=$conn->prepare($sql);
-
-        // On peut binder les BLOBs en 's' (pratique et suffisant pour nos tailles)
         $st->bind_param("sssssss", $s3['num_secu'], $ci, $vit, $mut, $liv, $aut, $dec);
         $st->execute(); $st->close();
       }
 
       $conn->commit();
-      unset($_SESSION['preadm']);
+      unset($_SESSION['preadm'], $_SESSION['preadm_id'], $_SESSION['preadm_loaded']);
       header('Location: preadm_success.php'); exit;
 
     } catch (Throwable $e) {
@@ -282,7 +563,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>Pré-admission — LPF Clinique</title>
+  <title><?= $isEdit ? 'Modifier une pré-admission' : 'Pré-admission' ?> — LPF Clinique</title>
   <link rel="stylesheet" href="assets/css/style.css">
   <style>
     .progress{display:flex;gap:10px;justify-content:center;margin:8px 0 16px}
@@ -298,13 +579,16 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     .btn{border:1px solid #d0d7de;border-radius:10px;height:42px;padding:0 14px;background:#fff}
     .errors{background:#fde8e7;border:1px solid #f4c7c5;color:#7a271a;border-radius:10px;padding:10px;margin-bottom:12px}
     .muted{color:#57606a}
+    .topbar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#fff;border-bottom:1px solid #e6e8eb}
+    .brand-inline{display:flex;align-items:center;gap:8px;font-weight:600}
+    .container{max-width:960px;margin:20px auto;padding:0 16px}
   </style>
 </head>
 <body class="page theme-light">
 <header class="topbar">
   <div class="brand-inline">
     <img src="assets/img/LPFS_logo.png" alt="LPF Clinique" style="height:28px">
-    <span>Pré-admission</span>
+    <span><?= $isEdit ? 'Modifier une pré-admission' : 'Pré-admission' ?></span>
   </div>
   <nav><a class="btn" href="dashboard.php">Quitter</a></nav>
 </header>
@@ -326,7 +610,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     </div>
   <?php endif; ?>
 
-  <form method="post" enctype="multipart/form-data" action="preadm.php?step=<?=$step?>">
+  <form method="post" enctype="multipart/form-data" action="preadm.php?step=<?=$step?><?= $isEdit ? '&id_preadm='.$id_preadm : '' ?>">
     <?php if ($step===1): ?>
       <section class="section">
         <h2>Hospitalisation</h2>
@@ -481,7 +765,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 
     <div style="display:flex;justify-content:space-between;gap:10px">
       <div><?php if($step>1): ?><button class="btn" type="submit" name="nav_prev" value="1">← Précédent</button><?php endif; ?></div>
-      <div><?php if($step<4): ?><button class="btn btn-primary" type="submit">Suivant →</button><?php else: ?><button class="btn btn-primary" type="submit">Valider</button><?php endif; ?></div>
+      <div>
+        <?php if($step<4): ?>
+          <button class="btn btn-primary" type="submit">Suivant →</button>
+        <?php else: ?>
+          <button class="btn btn-primary" type="submit"><?= $isEdit ? 'Enregistrer les modifications' : 'Valider' ?></button>
+        <?php endif; ?>
+      </div>
     </div>
   </form>
 </main>
