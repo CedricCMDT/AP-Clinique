@@ -90,7 +90,7 @@ if (!empty($email)) {
 
 <main class="container">
   <section class="hero">
-    <img src="../public/assets/img/LPFS_logo.png" alt="Clinique">
+    <img src="assets/img/LPFS_logo.png" alt="LPF Clinique">
     <div>
       <h1>Bonjour, <?= htmlspecialchars($displayName ?: 'Utilisateur') ?></h1>
       <p class="muted">Nous sommes le <?= date('d/m/Y') ?> • Accès sécurisé au SI de la clinique.</p>

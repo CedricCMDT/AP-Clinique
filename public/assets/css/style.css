@@ -222,7 +222,7 @@ button.btn {
 ========================================= */
 
 /* Activation du thème clair pour un body : <body class="page theme-light"> */
-.page.theme-light {
+:root {
   --bg:     #f6f8fb;
   --card:   #ffffff;
   --text:   #0d1117;
