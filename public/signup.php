@@ -191,6 +191,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <button type="submit" class="btn btn-primary" style="width:100%;margin-top:4px;">
           Créer le compte
         </button>
+
+        <p class="muted" style="margin-top:10px;font-size:.85rem;text-align:center;">
+          Gérer les utilisateurs :
+          <a href="users.php">ouvrir la page des utilisateurs</a>.
+        </p>
       </form>
 
       <p class="footer-note" style="margin-top:10px;">
