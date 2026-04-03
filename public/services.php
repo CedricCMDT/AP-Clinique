@@ -229,9 +229,6 @@ if ($editing_id) {
             </option>
           <?php endforeach; ?>
         </select>
-        <div class="muted" style="font-size:.85rem;margin-top:6px">
-          Si ta colonne <code>id_personnel</code> est obligatoire, choisis un responsable.
-        </div>
       </div>
 
       <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center">

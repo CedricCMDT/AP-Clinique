@@ -27,9 +27,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $pwd          = $_POST['password'] ?? '';
     $id_role      = (int)($_POST['id_role'] ?? 0);
     $id_personnel = strlen($_POST['id_personnel'] ?? '') ? (int)$_POST['id_personnel'] : null;
-    $id_services  = strlen($_POST['id_services'] ?? '') ? (int)$_POST['id_services']  : null;
+    $id_services  = strlen($_POST['id_services'] ?? '') ? (int)$_POST['id_services'] : null;
 
-    // on stocke pour “re-remplir” le formulaire
+    // on stocke pour re-remplir le formulaire
     $email_val        = $email;
     $id_role_val      = $id_role;
     $id_personnel_val = $id_personnel;
@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->bind_param("s", $email);
         $stmt->execute();
         $stmt->store_result();
+
         if ($stmt->num_rows) {
             $error = "Email déjà utilisé.";
         }
@@ -59,14 +60,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sql  = "INSERT INTO Users (email, password_hash, id_role, id_personnel)
                      VALUES (?,?,?,?)";
             $stmt = $conn->prepare($sql);
-            // id_personnel peut être nul → bind_param accepte null si on lui passe une variable null
             $stmt->bind_param("ssii", $email, $hash, $id_role, $id_personnel);
             $ok = $stmt->execute();
             $stmt->close();
 
             if ($ok && $id_personnel && $id_services) {
-                // On associe le personnel au service choisi
-                // (schéma : Service(id_services, nomservice, id_personnel))
+                // Associe le personnel au service choisi
                 $stmt = $conn->prepare("UPDATE Service SET id_personnel = ? WHERE id_services = ?");
                 $stmt->bind_param("ii", $id_personnel, $id_services);
                 $stmt->execute();
@@ -165,7 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $sel = ((int)$p['id_personnel'] === (int)$id_personnel_val) ? 'selected' : '';
             ?>
               <option value="<?= (int)$p['id_personnel'] ?>" <?= $sel ?>>
-                <?= htmlspecialchars($p['nom_personnel'].' '.$p['prenom_personnel']) ?>
+                <?= htmlspecialchars($p['nom_personnel'] . ' ' . $p['prenom_personnel']) ?>
               </option>
             <?php endwhile; $res->close(); ?>
           </select>
@@ -183,19 +182,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               </option>
             <?php endforeach; ?>
           </select>
-          <p class="muted" style="margin-top:4px;font-size:.85rem;">
-            Gérer les services : <a href="services.php" target="_blank">ouvrir la page des services</a>.
-          </p>
         </div>
 
         <button type="submit" class="btn btn-primary" style="width:100%;margin-top:4px;">
           Créer le compte
         </button>
 
-        <p class="muted" style="margin-top:10px;font-size:.85rem;text-align:center;">
-          Gérer les utilisateurs :
-          <a href="users.php">ouvrir la page des utilisateurs</a>.
-        </p>
+        <div style="margin-top:14px;text-align:center;">
+          <p class="muted" style="margin:0 0 6px 0;font-size:.85rem;">
+            Gérer les utilisateurs :
+            <a href="users.php">ouvrir la page des utilisateurs</a>.
+          </p>
+
+          <p class="muted" style="margin:0 0 6px 0;font-size:.85rem;">
+            Gérer le personnel :
+            <a href="personnel.php">ouvrir la page du personnel</a>.
+          </p>
+
+          <p class="muted" style="margin:0;font-size:.85rem;">
+            Gérer les services :
+            <a href="services.php">ouvrir la page des services</a>.
+          </p>
+        </div>
       </form>
 
       <p class="footer-note" style="margin-top:10px;">
